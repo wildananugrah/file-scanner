@@ -1,0 +1,35 @@
+# Local overrides for Docker Desktop on macOS. `docker compose` loads this file automatically.
+services:
+  db:
+    # Port 5432 on the host is already used by another Postgres, so this one is on 5433
+    # (connect a GUI client to 127.0.0.1:5433, user postgres, password postgres).
+    ports: !override ["127.0.0.1:5433:5432"]
+
+  filescan:
+    # Do not bind-mount ./rules: Docker Desktop shares Mac folders over virtiofs, and the
+    # scanner's Landlock sandbox refuses to read through it ("rules folder ... Permission denied").
+    # The image already contains rules/ at /etc/filescan/rules; rebuild (`up --build`) after
+    # editing rules/*.yar.
+    # The same applies to upload folders, so they stay in the Docker volume `uploads`.
+    volumes: !override
+      - uploads:/data/uploads
+      - work:/var/lib/filescan
+
+  sync:
+    # Copies scan output from the Docker volume to the Mac (./data is ignored by git):
+    #   put files in ./data/inbox, call GET http://127.0.0.1:8080/scan,
+    #   results appear in ./data/clean and ./data/rejected.
+    image: debian:trixie-slim
+    depends_on:
+      folders: { condition: service_completed_successfully }
+    user: "10001:10001"        # same owner as the demo folders
+    command: ["bash", "/sync.sh"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - uploads:/data/uploads
+      - ./data:/mac
+      - ./examples/mac-sync.sh:/sync.sh:ro

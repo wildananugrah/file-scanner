@@ -1,0 +1,49 @@
+# filescan API requests (VS Code "REST Client" extension).
+# The key is read from .env (API_KEY), so nothing secret is stored in this file.
+# Start the stack first: docker compose up --build -d
+
+@baseUrl = http://127.0.0.1:8080
+@apiKey = {{$dotenv API_KEY}}
+
+### Health check (no key needed)
+GET {{baseUrl}}/health
+
+### Start a scan: sends every file in ./data/inbox to the scanner
+# @name startScan
+POST {{baseUrl}}/scan
+Authorization: Bearer {{apiKey}}
+
+### Progress of the scan started above (run "Start a scan" first)
+GET {{baseUrl}}/scan/{{startScan.response.body.job_id}}
+Authorization: Bearer {{apiKey}}
+
+### Progress of a specific job id
+GET {{baseUrl}}/scan/24a0b3bf-7cd7-47b4-98ce-4e17d9386094
+Authorization: Bearer {{apiKey}}
+
+### Search results by file name (part of the original or stored name, any case)
+GET {{baseUrl}}/scan/result?filename=ok.png
+Authorization: Bearer {{apiKey}}
+
+### Search with a limit (newest matches, listed oldest first)
+GET {{baseUrl}}/scan/result?filename=.pdf&limit=5
+Authorization: Bearer {{apiKey}}
+
+### Name with spaces must be URL-encoded
+GET {{baseUrl}}/scan/result?filename=pdf%20plus%20zip
+Authorization: Bearer {{apiKey}}
+
+### Expect 401: no key
+GET {{baseUrl}}/scan/result?filename=ok.png
+
+### Expect 401: wrong key
+GET {{baseUrl}}/scan/result?filename=ok.png
+Authorization: Bearer wrong-key-0000000000
+
+### Expect 400: filename missing
+GET {{baseUrl}}/scan/result
+Authorization: Bearer {{apiKey}}
+
+### Expect 404: unknown job id
+GET {{baseUrl}}/scan/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{apiKey}}

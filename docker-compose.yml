@@ -1,0 +1,65 @@
+# Local trial only: sslmode=disable and these passwords are not for production.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./migrations/002_status_api.sql:/docker-entrypoint-initdb.d/001b_status_api.sql:ro
+      - ./examples/local-trial.sql:/docker-entrypoint-initdb.d/002_trial.sql:ro
+    ports: ["127.0.0.1:5432:5432"]
+
+  folders:                     # creates the demo folders, then exits
+    image: debian:trixie-slim
+    command: install -d -o 10001 -g 10001 /data/uploads/demo /data/uploads/demo/incoming /data/uploads/demo/clean /data/uploads/demo/rejected
+    volumes:
+      - uploads:/data/uploads
+
+  filescan:
+    build: .
+    depends_on:
+      db: { condition: service_started }
+      folders: { condition: service_completed_successfully }
+    restart: always            # a config change ends the process; this starts it again
+    stop_grace_period: 100s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    environment:
+      DATABASE_URL: postgres://scanner:scanner@db/postgres?sslmode=disable
+      ALLOWED_ROOTS: /data/uploads
+      # CLAMD_ADDR: clamav:3310
+    volumes:
+      - uploads:/data/uploads
+      - ./rules:/etc/filescan/rules:ro
+      - work:/var/lib/filescan
+
+  api:                         # GET http://127.0.0.1:8080/scan sends ./data/inbox to the scanner
+    build: .
+    command: ["api"]
+    depends_on:
+      db: { condition: service_started }
+      folders: { condition: service_completed_successfully }
+    restart: always
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: postgres://status_api:status_api@db/postgres?sslmode=disable
+      API_KEY: ${API_KEY:?set API_KEY in .env (see .env.example)}   # Authorization: Bearer <API_KEY>
+      API_INBOX: /inbox          # GET /scan sends files from here ...
+      API_PATH_CODE: demo        # ... to this folder's incoming/
+    volumes:
+      - ./data/inbox:/inbox
+      - uploads:/data/uploads
+    ports: ["127.0.0.1:8080:8080"]
+
+  clamav:                      # docker compose --profile clamav up
+    profiles: [clamav]
+    image: clamav/clamav:stable
+
+volumes:
+  work:
+  uploads:
